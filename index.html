@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة الشطرنج ثلاثية الأبعاد</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap');
+
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #f1c40f;
+            --text-color: #ecf0f1;
+            --glass-bg: rgba(44, 62, 80, 0.85);
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Tajawal', sans-serif;
+            background-color: #1a1a1a;
+            color: var(--text-color);
+            user-select: none;
+        }
+
+        #game-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* واجهة المستخدم */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* يسمح بالنقر عبره على الكانفاس */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        header {
+            pointer-events: auto;
+            background: var(--glass-bg);
+            padding: 15px 25px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            align-self: flex-start;
+            border-right: 4px solid var(--accent-color);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            color: var(--accent-color);
+        }
+
+        p.subtitle {
+            margin: 5px 0 0;
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+
+        #status-panel {
+            pointer-events: auto;
+            background: var(--glass-bg);
+            padding: 15px 25px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            align-self: center;
+            margin-bottom: 20px;
+            text-align: center;
+            border-bottom: 4px solid var(--accent-color);
+            transition: all 0.3s ease;
+        }
+
+        #turn-indicator {
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .turn-white { color: #fff; text-shadow: 0 0 10px #fff; }
+        .turn-black { color: #aaa; text-shadow: 0 0 10px #000; }
+
+        #controls {
+            pointer-events: auto;
+            display: flex;
+            gap: 15px;
+            align-self: flex-end;
+        }
+
+        button {
+            background: var(--primary-color);
+            color: var(--text-color);
+            border: 2px solid var(--accent-color);
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Tajawal', sans-serif;
+            font-weight: bold;
+            transition: all 0.2s;
+            font-size: 1rem;
+        }
+
+        button:hover {
+            background: var(--accent-color);
+            color: var(--primary-color);
+            transform: translateY(-2px);
+        }
+
+        /* رسائل التنبيه (Toast) */
+        #toast {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: var(--accent-color);
+            padding: 20px 40px;
+            border-radius: 10px;
+            font-size: 1.5rem;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            z-index: 20;
+            text-align: center;
+            border: 2px solid var(--accent-color);
+        }
+
+        #toast.show {
+            opacity: 1;
+        }
+
+        /* شاشة التحميل */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #111;
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            transition: opacity 0.5s;
+        }
+        
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: var(--accent-color);
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+    </style>
+    <!-- استيراد Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- شاشة التحميل -->
+    <div id="loader">
+        <div class="spinner"></div>
+        <h2>جاري تجهيز الملعب...</h2>
+    </div>
+
+    <!-- حاوية اللعبة -->
+    <div id="game-container"></div>
+
+    <!-- واجهة المستخدم -->
+    <div id="ui-layer">
+        <header>
+            <h1>شطرنج ثلاثي الأبعاد</h1>
+            <p class="subtitle">التحكم: تدوير الكاميرا (يسار)، تحريك القطعة (يمين)</p>
+        </header>
+
+        <div id="status-panel">
+            <div id="turn-indicator" class="turn-white">دور: الأبيض</div>
+        </div>
+
+        <div id="controls">
+            <button id="reset-cam">إعادة الكاميرا</button>
+            <button id="reset-game">لعبة جديدة</button>
+        </div>
+    </div>
+
+    <!-- رسالة التنبيه -->
+    <div id="toast">كش ملك!</div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- تهيئة المشهد ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x222222);
+        scene.fog = new THREE.Fog(0x222222, 20, 50);
+
+        // الكاميرا
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 12, 12);
+        camera.lookAt(0, 0, 0);
+
+        // الريندر
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('game-container').appendChild(renderer.domElement);
+
+        // التحكم بالكاميرا
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 - 0.1; // منع النزول تحت الأرض
+
+        // الإضاءة
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+        dirLight.position.set(5, 10, 5);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        const spotLight = new THREE.SpotLight(0xf1c40f, 0.8);
+        spotLight.position.set(-5, 10, -5);
+        spotLight.lookAt(0,0,0);
+        scene.add(spotLight);
+
+        // --- منطق الشطرنج ---
+        const BOARD_SIZE = 8;
+        const TILE_SIZE = 1;
+        const PIECE_SCALE = 0.6;
+
+        let pieces = []; // مصفوفة لتخزين القطع الموجودة في المشهد
+        let boardState = []; // مصفوفة منطقية 8x8
+        let selectedPiece = null;
+        let currentTurn = 'white'; // 'white' or 'black'
+        let validMoves = []; // خيارات التحرك المتاحة حالياً
+
+        // الألوان
+        const whiteMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.1 });
+        const blackMaterial = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.3, metalness: 0.1 });
+        const tileWhite = new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.1, metalness: 0.1 });
+        const tileBlack = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.1, metalness: 0.1 });
+        const highlightMaterial = new THREE.MeshBasicMaterial({ color: 0xf1c40f, transparent: true, opacity: 0.5 });
+        const moveHintMaterial = new THREE.MeshBasicMaterial({ color: 0x2ecc71, transparent: true, opacity: 0.5 });
+
+        const boardGroup = new THREE.Group();
+        scene.add(boardGroup);
+
+        // --- بناء القطع (Primitives مدمجة) ---
+        // نقوم ببناء أشكال بسيطة لتمثيل القطع لتجنب تحميل نماذج خارجية
+        function createPieceMesh(type, color) {
+            const mat = color === 'white' ? whiteMaterial : blackMaterial;
+            const group = new THREE.Group();
+            
+            // قاعدة مشتركة لكل القطع
+            const baseGeo = new THREE.CylinderGeometry(0.35, 0.4, 0.1, 32);
+            const base = new THREE.Mesh(baseGeo, mat);
+            base.castShadow = true;
+            group.add(base);
+
+            if (type === 'pawn') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 0.4, 16), mat);
+                body.position.y = 0.25;
+                body.castShadow = true;
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), mat);
+                head.position.y = 0.55;
+                head.castShadow = true;
+                group.add(body, head);
+            } else if (type === 'rook') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 16), mat);
+                body.position.y = 0.3;
+                body.castShadow = true;
+                const top = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.1, 8), mat);
+                top.position.y = 0.6;
+                top.castShadow = true;
+                group.add(body, top);
+            } else if (type === 'knight') {
+                // جسم الحصان
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.4, 16), mat);
+                body.position.y = 0.25;
+                body.castShadow = true;
+                // رأس الحصان (مائل)
+                const headGeo = new THREE.BoxGeometry(0.2, 0.4, 0.5);
+                const head = new THREE.Mesh(headGeo, mat);
+                head.position.set(0, 0.6, 0.1);
+                head.rotation.x = -0.2;
+                head.castShadow = true;
+                group.add(body, head);
+            } else if (type === 'bishop') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 0.6, 16), mat);
+                body.position.y = 0.35;
+                body.castShadow = true;
+                const head = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 8, 16), mat);
+                head.position.y = 0.65;
+                head.rotation.x = Math.PI / 2;
+                head.castShadow = true;
+                const dot = new THREE.Mesh(new THREE.SphereGeometry(0.1), mat);
+                dot.position.y = 0.65;
+                group.add(body, head, dot);
+            } else if (type === 'queen') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.7, 16), mat);
+                body.position.y = 0.4;
+                body.castShadow = true;
+                const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.15, 0.2, 8), mat);
+                crown.position.y = 0.8;
+                crown.castShadow = true;
+                group.add(body, crown);
+            } else if (type === 'king') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.8, 16), mat);
+                body.position.y = 0.45;
+                body.castShadow = true;
+                const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.25, 0.08), mat);
+                crossV.position.y = 0.95;
+                const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.08), mat);
+                crossH.position.y = 0.95;
+                group.add(body, crossV, crossH);
+            }
+
+            group.scale.set(PIECE_SCALE, PIECE_SCALE, PIECE_SCALE);
+            return group;
+        }
+
+        // --- تهيئة الرقعة ---
+        function initBoard() {
+            // تنظيف المشهد
+            while(boardGroup.children.length > 0){ 
+                boardGroup.remove(boardGroup.children[0]); 
+            }
+            pieces = [];
+            boardState = Array(8).fill().map(() => Array(8).fill(null));
+            selectedPiece = null;
+            validMoves = [];
+            
+            // إنشاء المربعات
+            const geometry = new THREE.BoxGeometry(TILE_SIZE, 0.2, TILE_SIZE);
+            const offset = (BOARD_SIZE * TILE_SIZE) / 2 - (TILE_SIZE / 2);
+
+            for (let x = 0; x < BOARD_SIZE; x++) {
+                for (let z = 0; z < BOARD_SIZE; z++) {
+                    const isWhite = (x + z) % 2 === 0;
+                    const tile = new THREE.Mesh(geometry, isWhite ? tileWhite : tileBlack);
+                    tile.position.set(x * TILE_SIZE - offset, 0, z * TILE_SIZE - offset);
+                    tile.receiveShadow = true;
+                    
+                    // تخزين المعلومات المنطقية داخل الكائن
+                    tile.userData = { type: 'tile', gridX: x, gridZ: z };
+                    
+                    boardGroup.add(tile);
+                }
+            }
+
+            // وضع القطع
+            const setupRow = (row, color, types) => {
+                types.forEach((type, col) => {
+                    spawnPiece(type, color, col, row);
+                });
+            };
+
+            const mainRow = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
+            const pawnRow = Array(8).fill('pawn');
+
+            setupRow(0, 'black', mainRow);
+            setupRow(1, 'black', pawnRow);
+            setupRow(6, 'white', pawnRow);
+            setupRow(7, 'white', mainRow);
+            
+            updateTurnUI();
+        }
+
+        function spawnPiece(type, color, x, z) {
+            const mesh = createPieceMesh(type, color);
+            const offset = (BOARD_SIZE * TILE_SIZE) / 2 - (TILE_SIZE / 2);
+            mesh.position.set(x * TILE_SIZE - offset, 0.1, z * TILE_SIZE - offset);
+            
+            // البيانات
+            mesh.userData = { type: 'piece', pieceType: type, color: color, gridX: x, gridZ: z };
+            
+            boardGroup.add(mesh);
+            pieces.push(mesh);
+            boardState[z][x] = { type: type, color: color, mesh: mesh };
+        }
+
+        // --- التفاعل (Raycaster) ---
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let highlightMesh = null;
+
+        function createHighlight(x, z, material) {
+            const offset = (BOARD_SIZE * TILE_SIZE) / 2 - (TILE_SIZE / 2);
+            const geo = new THREE.BoxGeometry(TILE_SIZE, 0.05, TILE_SIZE);
+            const mesh = new THREE.Mesh(geo, material);
+            mesh.position.set(x * TILE_SIZE - offset, 0.13, z * TILE_SIZE - offset);
+            boardGroup.add(mesh);
+            return mesh;
+        }
+
+        function onMouseClick(event) {
+            // حساب الموقع
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // التحقق من التقاطع مع أطفال مجموعة الرقعة (المربعات + القطع)
+            const intersects = raycaster.intersectObjects(boardGroup.children, true);
+
+            if (intersects.length > 0) {
+                // نريد الكائن الأعلى، غالباً القطعة أو المربع
+                let object = intersects[0].object;
+                
+                // الصعود للأب حتى نجد userData صالح
+                while(object.parent && object.parent !== boardGroup && !object.userData.type) {
+                    object = object.parent;
+                }
+
+                if (object.userData.type === 'piece') {
+                    handlePieceClick(object);
+                } else if (object.userData.type === 'tile') {
+                    handleTileClick(object.userData.gridX, object.userData.gridZ);
+                }
+            } else {
+                deselect();
+            }
+        }
+
+        function handlePieceClick(pieceObj) {
+            // تحقق من الدور
+            if (pieceObj.userData.color !== currentTurn) {
+                showToast("ليس دورك!");
+                return;
+            }
+
+            if (selectedPiece === pieceObj) {
+                deselect();
+                return;
+            }
+
+            deselect(); // إلغاء التحديد السابق
+            
+            selectedPiece = pieceObj;
+            
+            // تمييز القطعة
+            highlightMesh = createHighlight(pieceObj.userData.gridX, pieceObj.userData.gridZ, highlightMaterial);
+            
+            // حساب الحركات الممكنة
+            calculateValidMoves(pieceObj);
+            
+            // إظهار الحركات
+            validMoves.forEach(move => {
+                createHighlight(move.x, move.z, moveHintMaterial);
+            });
+        }
+
+        function handleTileClick(x, z) {
+            if (selectedPiece) {
+                // هل المربع ضمن الحركات الممكنة؟
+                const move = validMoves.find(m => m.x === x && m.z === z);
+                if (move) {
+                    executeMove(move);
+                } else {
+                    deselect();
+                }
+            }
+        }
+
+        function deselect() {
+            selectedPiece = null;
+            validMoves = [];
+            // إزالة جميع المؤثرات البصرية (المربعات الملونة)
+            const toRemove = [];
+            boardGroup.children.forEach(child => {
+                if (child.material && (child.material === highlightMaterial || child.material === moveHintMaterial)) {
+                    toRemove.push(child);
+                }
+            });
+            toRemove.forEach(mesh => boardGroup.remove(mesh));
+            highlightMesh = null;
+        }
+
+        // --- منطق الحركة (مبسط) ---
+        function calculateValidMoves(piece) {
+            const x = piece.userData.gridX;
+            const z = piece.userData.gridZ;
+            const type = piece.userData.pieceType;
+            const color = piece.userData.color;
+            const moves = [];
+
+            const addMoveIfValid = (tx, tz) => {
+                if (tx < 0 || tx > 7 || tz < 0 || tz > 7) return false; // خارج الحدود
+                
+                const target = boardState[tz][tx];
+                if (!target) {
+                    moves.push({ x: tx, z: tz });
+                    return true; // continuation allowed
+                } else if (target.color !== color) {
+                    moves.push({ x: tx, z: tz }); // Capture
+                    return false; // stop
+                }
+                return false; // blocked by own piece
+            };
+
+            // الاتجاهات
+            const straight = [[0,1], [0,-1], [1,0], [-1,0]];
+            const diagonal = [[1,1], [1,-1], [-1,1], [-1,-1]];
+
+            if (type === 'pawn') {
+                const dir = color === 'white' ? -1 : 1; // White moves up (z decreases), Black moves down
+                const startRow = color === 'white' ? 6 : 1;
+                
+                // Move forward 1
+                if (!boardState[z + dir][x]) {
+                    moves.push({ x: x, z: z + dir });
+                    // Move forward 2
+                    if (z === startRow && !boardState[z + dir * 2][x]) {
+                        moves.push({ x: x, z: z + dir * 2 });
+                    }
+                }
+                // Capture diagonals
+                [[x-1, z+dir], [x+1, z+dir]].forEach(pos => {
+                    const [cx, cz] = pos;
+                    if (cx >= 0 && cx <= 7 && 
